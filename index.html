@@ -1304,7 +1304,7 @@ function importWorkbookBuffer(buffer,filename,updatedAt){
  loadText(c.text,{source:filename+' · '+fmt(c.count)+' CTRCs únicos',updatedAt:updatedAt||new Date(),mode:'file'});rename();draw();return c.count;
 }
 function importStatus(msg,isError){var b=document.querySelector('.csv-updated-badge');if(b){b.textContent=msg;b.classList.toggle('warn',!!isError);return}var sub=$('sub');if(sub){sub.textContent=msg;sub.title=msg}}
-function autoLoadBaseGM(){if(window.__GM_MANUAL_IMPORT||window.__GM_BASE_LOADING||window.__GM_BASE_LOADED||!/^https?:$/.test(location.protocol))return;window.__GM_BASE_LOADING=true;importStatus('Carregando base_gm.csv.br…',false);var stamp='?v='+Date.now();var urls=[new URL('./base_gm.csv.br',document.baseURI).href+stamp,location.origin+'/dashboard-gm/base_gm.csv.br'+stamp,'https://raw.githubusercontent.com/Murilo-Ceva/dashboard-gm/main/base_gm.csv.br'+stamp];function tryUrl(i){if(i>=urls.length)throw new Error('base_gm.csv.br não encontrado nos endereços publicados');return fetch(urls[i],{cache:'no-store'}).then(function(resp){if(!resp.ok)throw new Error('HTTP '+resp.status+' em '+urls[i]);try{window.__GM_LASTMOD=resp.headers.get('Last-Modified')}catch(e){}return resp.arrayBuffer()}).catch(function(err){console.warn('Tentativa '+(i+1)+' falhou:',err);return tryUrl(i+1)})}tryUrl(0).then(function(buffer){if(window.__GM_MANUAL_IMPORT)return null;importStatus('Descompactando base_gm.csv.br…',false);return gmBrotliText(buffer)}).then(function(text){if(text==null||window.__GM_MANUAL_IMPORT)return;var dt=window.__GM_LASTMOD?new Date(window.__GM_LASTMOD):new Date();if(isNaN(dt.getTime()))dt=new Date();gmLoadBrotliText(text,'base_gm.csv.br',dt);importStatus('Base Brotli carregada automaticamente.',false)}).catch(function(err){console.error('Falha ao carregar base_gm.csv.br como Brotli:',err);importStatus('Falha ao carregar base_gm.csv.br: '+(err&&err.message?err.message:'erro desconhecido'),true)}).finally(function(){window.__GM_BASE_LOADING=false})}
+function autoLoadBaseGM(){if(window.__GM_MANUAL_IMPORT||window.__GM_BASE_LOADING||window.__GM_BASE_LOADED||!/^https?:$/.test(location.protocol))return;window.__GM_BASE_LOADING=true;importStatus('Carregando base_gm.csv.br…',false);var stamp='?v='+Date.now();var urls=[new URL('./base_gm.csv.br',document.baseURI).href+stamp,location.origin+'/dashboard-gm/base_gm.csv.br'+stamp,'https://raw.githubusercontent.com/Murilo-Ceva/dashboard-gm/main/base_gm.csv.br'+stamp];function tryUrl(i){if(i>=urls.length)throw new Error('base_gm.csv.br não encontrado nos endereços publicados');return fetch(urls[i],{cache:'no-store'}).then(function(resp){if(!resp.ok)throw new Error('HTTP '+resp.status+' em '+urls[i]);try{window.__GM_LASTMOD=resp.headers.get('Last-Modified')}catch(e){}return resp.arrayBuffer()}).catch(function(err){console.warn('Tentativa '+(i+1)+' falhou:',err);return tryUrl(i+1)})}tryUrl(0).then(function(buffer){if(window.__GM_MANUAL_IMPORT)return null;if(typeof window.gmBrotliText!=='function'||typeof window.gmLoadBrotliText!=='function')throw new Error('Rotina Brotli não foi inicializada');importStatus('Descompactando base_gm.csv.br…',false);return window.gmBrotliText(buffer)}).then(function(text){if(text==null||window.__GM_MANUAL_IMPORT)return;var dt=window.__GM_LASTMOD?new Date(window.__GM_LASTMOD):new Date();if(isNaN(dt.getTime()))dt=new Date();window.gmLoadBrotliText(text,'base_gm.csv.br',dt);importStatus('Base Brotli carregada automaticamente.',false)}).catch(function(err){console.error('Falha ao carregar base_gm.csv.br como Brotli:',err);importStatus('Falha ao carregar base_gm.csv.br: '+(err&&err.message?err.message:'erro desconhecido'),true)}).finally(function(){window.__GM_BASE_LOADING=false})}
 function boot(){
  hook();rename();var f=$('file');
  if(f){f.addEventListener('change',function(e){var z=e.target.files&&e.target.files[0];if(!z||! /\.(xlsb|xlsx|xls)$/i.test(z.name))return;e.stopImmediatePropagation();window.__GM_MANUAL_IMPORT=true;var rd=new FileReader();importStatus('Lendo '+z.name+'…',false);rd.onload=function(){setTimeout(function(){try{var count=importWorkbookBuffer(rd.result,z.name,new Date(z.lastModified||Date.now()));importStatus(z.name+' · '+fmt(count)+' CTRCs únicos',false)}catch(err){console.error('Falha ao importar '+z.name,err);var detail=err&&err.message?err.message:'erro desconhecido';importStatus('Falha ao importar: '+detail,true);alert('Não foi possível ler '+z.name+': '+detail)}finally{f.value=''}},20)};rd.onerror=function(){var detail=rd.error&&rd.error.message?rd.error.message:'erro de leitura';importStatus('Falha ao importar: '+detail,true);alert('Não foi possível abrir '+z.name+': '+detail);f.value=''};rd.readAsArrayBuffer(z)},true);}
@@ -1414,6 +1414,24 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   try{const ds=new DecompressionStream('brotli');return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer())}
   catch(nativeError){const {default:p}=await import('https://esm.sh/brotli-dec-wasm@2.3.2');return (await p).decompress(bytes)}
  }
+ window.gmBrotliText=async function(buffer){
+  const bytes=await unpack(new Uint8Array(buffer));
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
+  catch(error){return new TextDecoder('windows-1252').decode(bytes)}
+ };
+ window.gmLoadBrotliText=function(text,filename,updatedAt){
+  const rows=window.parseCSV(text);
+  if(!rows.length)throw new Error('Brotli vazio ou CSV interno inválido.');
+  const headers=rows[0].map(value=>String(value||'').trim());
+  if(!headers.includes('NF')&&!headers.includes('NR_CTRC'))throw new Error('O CSV interno precisa conter NF ou NR_CTRC.');
+  if(headers.includes('NR_CTRC')&&!headers.includes('NF')){
+   const converted=window.csv(rows);
+   if(!converted||!converted.text)throw new Error('Nenhum CTRC válido encontrado.');
+   text=converted.text;
+  }
+  window.loadText(text,{source:filename,updatedAt:updatedAt||new Date(),mode:'brotli-auto'});
+  window.__GM_BASE_LOADED=true;
+ };
  input.addEventListener('change',async function(event){
   const file=input.files&&input.files[0];
   if(!file||!(/\.br$/i.test(file.name)))return;
